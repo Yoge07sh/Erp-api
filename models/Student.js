@@ -10,6 +10,12 @@ function toTitleCase(value) {
 
 const studentSchema = new mongoose.Schema(
   {
+    collegeId: {
+      type: String,
+      required: true,
+      enum: ["rdec-231", "rdecrc-783", "rdc-1311"],
+      trim: true,
+    },
     enrollmentNumber: {
       type: String,
       required: false,

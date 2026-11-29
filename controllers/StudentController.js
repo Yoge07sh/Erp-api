@@ -77,6 +77,16 @@ async function getBranchForStudent(req, res) {
 
 async function addStudent(req, res) {
   try {
+    const validCollegeIds = ["rdec-231", "rdecrc-783", "rdc-1311"];
+
+    const collegeId = String(req.body.collegeId || "").trim();
+
+    if (!validCollegeIds.includes(collegeId)) {
+      return res.status(400).send({
+        success: false,
+        message: "Please select a valid college.",
+      });
+    }
     let upload;
 
     if (req.file) {
@@ -109,9 +119,9 @@ async function addStudent(req, res) {
 
     const studentData = {
       ...req.body,
+      collegeId,
       branch: req.body.branch || null,
     };
-
     let student = new Student(studentData);
 
     if (req.file && upload) {
@@ -119,6 +129,21 @@ async function addStudent(req, res) {
     }
 
     await student.save();
+    const academicReport = new StudentAcademicReport({
+      studentId: student._id,
+      academicHistory: [
+        {
+          promotionId: new mongoose.Types.ObjectId(),
+          session: student.currentSession,
+          year: student.year,
+          semester: student.semester,
+          status: "Pursuing",
+        },
+      ],
+      overallStatus: "Pursuing",
+    });
+
+    await academicReport.save();
 
     let encryptedPassword = bcrypt.hashSync("123456", 10);
 
@@ -152,6 +177,7 @@ async function addStudent(req, res) {
 
 function buildStudentFilter(query) {
   const {
+    collegeId,
     courseId,
     branchId,
     year,
@@ -164,6 +190,19 @@ function buildStudentFilter(query) {
   } = query;
 
   const filter = {};
+  const validCollegeIds = ["rdec-231", "rdecrc-783", "rdc-1311"];
+
+  if (collegeId) {
+    const cleanCollegeId = String(collegeId).trim();
+
+    if (!validCollegeIds.includes(cleanCollegeId)) {
+      const err = new Error("Invalid college ID.");
+      err.statusCode = 400;
+      throw err;
+    }
+
+    filter.collegeId = cleanCollegeId;
+  }
 
   if (courseId) filter.course = courseId;
   if (branchId) filter.branch = branchId;
@@ -268,13 +307,12 @@ async function deleteStudent(req, res) {
       });
     }
 
-    if (user.userRole !== "admin") {
+    if (!["admin", "registrar"].includes(user.userRole)) {
       return res.status(403).send({
         success: false,
-        message: "Only admin can perform this operation",
+        message: "Only admin or registrar can perform this operation",
       });
     }
-
     let studentId = req.params.id;
     const result = await Student.deleteOne({ _id: studentId });
 
@@ -324,11 +362,12 @@ const getStudent = async (req, res) => {
     });
   }
 };
+
 async function editStudent(req, res) {
   try {
-    let studentId = req.params.id;
+    const studentId = req.params.id;
 
-    let student = await Student.findOne({ _id: studentId });
+    const student = await Student.findById(studentId);
 
     if (!student) {
       return res.status(404).send({
@@ -337,20 +376,33 @@ async function editStudent(req, res) {
       });
     }
 
+    // Allowed college IDs
+    const validCollegeIds = ["rdec-231", "rdecrc-783", "rdc-1311"];
+
+    // Validate collegeId
+    const collegeId = String(req.body.collegeId || "")
+      .trim()
+      .toLowerCase();
+
+    if (!validCollegeIds.includes(collegeId)) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid or missing college ID",
+      });
+    }
+
+    // Prepare student data
     const studentData = {
       ...req.body,
+      collegeId,
       branch: req.body.branch || null,
     };
 
+    // Update student fields
     Object.assign(student, studentData);
 
+    // Upload new image only when selected
     if (req.file) {
-      cloudinary.config({
-        cloud_name: "dezwajyx9",
-        api_key: "115759516773756",
-        api_secret: "PKUY4ZGUKyon30Joriq4hDqrWls",
-      });
-
       const upload = await new Promise((resolve, reject) => {
         const stream = cloudinary.uploader.upload_stream(
           {
@@ -373,14 +425,15 @@ async function editStudent(req, res) {
 
     await student.save();
 
-    res.status(200).send({
+    return res.status(200).send({
       success: true,
       message: "Student Updated Successfully...",
+      data: student,
     });
   } catch (error) {
     console.error("ERROR IN EDIT STUDENT:", error);
 
-    res.status(500).send({
+    return res.status(500).send({
       success: false,
       message: error.message || "Something went wrong!",
     });
@@ -397,7 +450,26 @@ const bulkUploadStudents = async (req, res) => {
       });
     }
 
-    const { course, branch, section, year, semester, admissionYear } = req.body;
+    const {
+      collegeId,
+      course,
+      branch,
+      section,
+      year,
+      semester,
+      admissionYear,
+    } = req.body;
+
+    const validCollegeIds = ["rdec-231", "rdecrc-783", "rdc-1311"];
+
+    const selectedCollegeId = String(collegeId || "").trim();
+
+    if (!validCollegeIds.includes(selectedCollegeId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select a valid college.",
+      });
+    }
 
     // 2. Validate course ID
     if (!course || !mongoose.Types.ObjectId.isValid(course)) {
@@ -540,6 +612,19 @@ const bulkUploadStudents = async (req, res) => {
       const excelRow = index + 2;
 
       const rollNumber = clean(row.rollNumber).toUpperCase();
+      const studentCollegeId = clean(row.collegeId).toLowerCase();
+
+      const validCollegeIds = ["rdec-231", "rdecrc-783", "rdc-1311"];
+
+      if (!validCollegeIds.includes(studentCollegeId)) {
+        errors.push({
+          row: excelRow,
+          rollNumber,
+          reason: "Invalid or missing collegeId",
+        });
+
+        return;
+      }
       const firstName = clean(row.firstName);
       const lastName = clean(row.lastName);
 
@@ -647,6 +732,7 @@ const bulkUploadStudents = async (req, res) => {
 
       // Duplicate roll number inside uploaded file
       const duplicateRollKey = [
+        studentCollegeId,
         rollNumber,
         course,
         branch || "NO_BRANCH",
@@ -681,7 +767,7 @@ const bulkUploadStudents = async (req, res) => {
       // 11. Prepare student data
       validStudents.push({
         _excelRow: excelRow,
-
+        collegeId: studentCollegeId,
         rollNumber,
 
         enrollmentNumber: `ENR${randomUUID().replace(/-/g, "").toUpperCase()}`,
@@ -750,28 +836,37 @@ const bulkUploadStudents = async (req, res) => {
     const sessions = [
       ...new Set(validStudents.map((student) => student.currentSession)),
     ];
+    const collegeIds = [
+      ...new Set(validStudents.map((student) => student.collegeId)),
+    ];
 
     const existingStudents = await Student.find({
+      collegeId: { $in: collegeIds },
       course,
       branch: branch || null,
       currentSession: { $in: sessions },
       section: selectedSection,
       rollNumber: { $in: rollNumbers },
     })
-      .select("rollNumber currentSession")
+      .select("collegeId rollNumber currentSession")
       .lean();
 
     const existingStudentKeys = new Set(
       existingStudents.map((student) =>
-        [student.rollNumber, student.currentSession].join("_"),
+        [student.collegeId, student.rollNumber, student.currentSession].join(
+          "_",
+        ),
       ),
     );
-
     // 14. Remove existing students
     const studentsToCheck = [];
 
     validStudents.forEach((student) => {
-      const key = [student.rollNumber, student.currentSession].join("_");
+      const key = [
+        student.collegeId,
+        student.rollNumber,
+        student.currentSession,
+      ].join("_");
 
       if (existingStudentKeys.has(key)) {
         errors.push({
@@ -870,6 +965,7 @@ const bulkUploadStudents = async (req, res) => {
 
         try {
           await session.withTransaction(async () => {
+            // 1. Insert students
             const insertedStudents = await Student.insertMany(
               studentDocuments,
               {
@@ -878,7 +974,31 @@ const bulkUploadStudents = async (req, res) => {
               },
             );
 
+            // 2. Create user accounts
             const insertedUsers = await User.insertMany(userDocuments, {
+              session,
+              ordered: true,
+            });
+
+            // 3. Create academic reports for every student
+            const academicReports = insertedStudents.map((student) => ({
+              studentId: student._id,
+
+              academicHistory: [
+                {
+                  promotionId: new mongoose.Types.ObjectId(),
+                  session: student.currentSession,
+                  year: student.year,
+                  semester: student.semester,
+                  status: "Pursuing",
+                },
+              ],
+
+              overallStatus: "Pursuing",
+            }));
+
+            // 4. Insert academic reports
+            await StudentAcademicReport.insertMany(academicReports, {
               session,
               ordered: true,
             });
@@ -932,6 +1052,8 @@ const bulkUploadStudents = async (req, res) => {
 };
 
 const exportFieldLabels = {
+  collegeId: "College ID",
+
   firstName: "First Name",
   lastName: "Last Name",
   dob: "Date of Birth",
@@ -1078,6 +1200,7 @@ async function promoteStudents(req, res) {
     requestId,
   } = req.body;
 
+  // Validate request
   if (
     !["individual", "all"].includes(selectionMode) ||
     !fromDetails ||
@@ -1095,13 +1218,10 @@ async function promoteStudents(req, res) {
     semester: fromSemester,
     status: fromStatus,
   } = fromDetails;
-  const {
-    session: toSession,
-    year: toYear,
-    semester: toSemester,
-    status: toStatus,
-  } = toDetails;
 
+  const { session: toSession, year: toYear, semester: toSemester } = toDetails;
+
+  // Validate FROM and TO details
   if (
     !fromSession ||
     !fromYear ||
@@ -1109,22 +1229,21 @@ async function promoteStudents(req, res) {
     !fromStatus ||
     !toSession ||
     !toYear ||
-    !toSemester ||
-    !toStatus
+    !toSemester
   ) {
     return res.status(400).json({
       message: "Complete FROM and TO details are required",
     });
   }
 
-  if (
-    !["Pursuing", "Passed", "Failed", "Left"].includes(fromStatus) ||
-    !["Pursuing", "Passed", "Failed", "Left"].includes(toStatus)
-  ) {
+  // Validate academic status
+  if (!["Pursuing", "Passed", "Failed", "Left"].includes(fromStatus)) {
     return res.status(400).json({
       message: "Invalid academic status",
     });
   }
+
+  // Validate request ID
   if (
     typeof requestId !== "string" ||
     requestId.trim().length < 10 ||
@@ -1141,6 +1260,7 @@ async function promoteStudents(req, res) {
     await mongoSession.withTransaction(async () => {
       let studentFilter = {};
 
+      // Individual student selection
       if (selectionMode === "individual") {
         if (!selectedStudents.length) {
           throw new Error("Please select at least one student");
@@ -1149,7 +1269,10 @@ async function promoteStudents(req, res) {
         studentFilter = {
           _id: { $in: selectedStudents },
         };
-      } else {
+      }
+
+      // All students matching filters
+      else {
         studentFilter = buildStudentFilter(filters);
 
         if (excludedStudents.length) {
@@ -1160,15 +1283,21 @@ async function promoteStudents(req, res) {
         }
       }
 
+      // Fetch students
       const students = await Student.find(studentFilter).session(mongoSession);
 
       if (!students.length) {
         throw new Error("No students found for promotion");
       }
-      // Check whether this request was already processed for all students.
+
+      // Check duplicate promotion request
       const existingReports = await StudentAcademicReport.find({
-        studentId: { $in: students.map((student) => student._id) },
-        "academicHistory.promotionId": requestId,
+        studentId: {
+          $in: students.map((student) => student._id),
+        },
+        "academicHistory.promotionId": {
+          $in: [`FROM-${requestId}`, `TO-${requestId}`],
+        },
       }).session(mongoSession);
 
       if (existingReports.length === students.length) {
@@ -1181,7 +1310,7 @@ async function promoteStudents(req, res) {
         );
       }
 
-      // Validate FROM academic position.
+      // Validate FROM academic position
       const invalidStudent = students.find(
         (student) =>
           student.currentSession !== fromSession ||
@@ -1195,52 +1324,135 @@ async function promoteStudents(req, res) {
         );
       }
 
+      // Promote students
       for (const student of students) {
         let report = await StudentAcademicReport.findOne({
           studentId: student._id,
         }).session(mongoSession);
 
+        // Create report if it doesn't exist
         if (!report) {
           report = new StudentAcademicReport({
             studentId: student._id,
             academicHistory: [],
-            overallStatus: "Active",
+            overallStatus: "Pursuing",
           });
         }
 
+        // Find existing FROM academic record
+        let existingIndex = -1;
+
+        for (let i = report.academicHistory.length - 1; i >= 0; i--) {
+          const record = report.academicHistory[i];
+
+          if (
+            record.session === fromSession &&
+            Number(record.year) === Number(fromYear) &&
+            Number(record.semester) === Number(fromSemester)
+          ) {
+            existingIndex = i;
+            break;
+          }
+        }
+
+        if (existingIndex !== -1) {
+          // Update existing academic record
+          report.academicHistory[existingIndex].status = fromStatus;
+        } else {
+          // Create FROM record only if it doesn't exist
+          report.academicHistory.push({
+            promotionId: `FROM-${requestId}`,
+            session: fromSession,
+            year: Number(fromYear),
+            semester: Number(fromSemester),
+            status: fromStatus,
+          });
+        }
+
+        // Create new TO academic record
         report.academicHistory.push({
-          promotionId: requestId,
-          session: fromSession,
-          year: Number(fromYear),
-          semester: Number(fromSemester),
-          status: fromStatus,
+          promotionId: `TO-${requestId}`,
+          session: toSession,
+          year: Number(toYear),
+          semester: Number(toSemester),
+          status: "Pursuing",
         });
 
-        report.overallStatus = toStatus;
+        // Update overall academic status
+        report.overallStatus = "Pursuing";
 
-        await report.save({ session: mongoSession });
+        await report.save({
+          session: mongoSession,
+        });
 
+        // Update main Student document
         student.currentSession = toSession;
         student.year = String(toYear);
         student.semester = String(toSemester);
 
-        await student.save({ session: mongoSession });
+        await student.save({
+          session: mongoSession,
+        });
       }
     });
 
     return res.status(200).json({
+      success: true,
       message: "Students promoted successfully",
     });
   } catch (error) {
     console.error("Promote students error:", error);
 
     return res.status(400).json({
+      success: false,
       message: error.message || "Student promotion failed",
     });
   } finally {
     await mongoSession.endSession();
   }
 }
+
+const getAcademicHistory = async (req, res) => {
+  try {
+    const email = req.user.email;
+
+    // Find student using email
+    const student = await Student.findOne({
+      collegeEmailId: email,
+    });
+
+    if (!student) {
+      return res.status(404).send({
+        success: false,
+        message: "Student not found",
+      });
+    }
+
+    // Find academic report using Student ID
+    const data = await StudentAcademicReport.findOne({
+      studentId: student._id,
+    });
+
+    if (!data) {
+      return res.status(404).send({
+        success: false,
+        message: "Academic history not found",
+      });
+    }
+
+    return res.status(200).send({
+      success: true,
+      data: data.academicHistory,
+    });
+  } catch (err) {
+    console.log(err);
+
+    return res.status(500).send({
+      success: false,
+      message: "Something went wrong",
+    });
+  }
+};
 
 module.exports = {
   getCourseForStudent,
@@ -1252,5 +1464,6 @@ module.exports = {
   editStudent,
   bulkUploadStudents,
   exportStudents,
-  promoteStudents
+  promoteStudents,
+  getAcademicHistory,
 };

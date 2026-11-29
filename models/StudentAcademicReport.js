@@ -33,7 +33,7 @@ const studentAcademicReportSchema = new mongoose.Schema(
     overallStatus: {
       type: String,
       enum: ["Pursuing", "Passed", "Left", "Failed"],
-      default: "Active",
+      default: "Pursuing",
     },
   },
   { timestamps: true },

@@ -52,4 +52,8 @@ router.get("/students/export", authMiddleware, (req, res) =>
 router.post("/students/promote", authMiddleware, (req, res) =>
   StudentController.promoteStudents(req, res),
 );
+
+router.get("/student/academic/history", authMiddleware, (req, res) => {
+  StudentController.getAcademicHistory(req, res);
+});
 module.exports = router;
