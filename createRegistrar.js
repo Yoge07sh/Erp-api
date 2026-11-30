@@ -6,7 +6,7 @@ const User = require("./models/User");
 const MONGO_URI = "mongodb://127.0.0.1:27017/rdcollege_erp?replicaSet=rs0";
 
 const registrarData = {
-  firstName: "",
+  firstName: "registrar",
   lastName: "",
   email: "registrar@rdmail.com",
   password: "123456",
