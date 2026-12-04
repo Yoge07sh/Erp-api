@@ -56,4 +56,15 @@ router.post("/students/promote", authMiddleware, (req, res) =>
 router.get("/student/academic/history", authMiddleware, (req, res) => {
   StudentController.getAcademicHistory(req, res);
 });
+
+router.get("/my-profile", authMiddleware, (req, res) => {
+  StudentController.getMyStudentProfile(req, res);
+});
+router.put("/my-profile", authMiddleware, (req, res) => {
+  StudentController.updateMyStudentProfile(req, res);
+});
+
+router.get("/my-dues", authMiddleware, (req, res) => {
+  StudentController.getMyFeeDues(req, res);
+});
 module.exports = router;

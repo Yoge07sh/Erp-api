@@ -41,7 +41,7 @@ const userSchema = new mongoose.Schema(
         "admin",
         "placementCoordinator",
         "registrar",
-        "accounts",
+        "accountant",
       ],
       default: "student",
     },

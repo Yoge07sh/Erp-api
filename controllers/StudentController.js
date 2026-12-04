@@ -4,6 +4,7 @@ const Course = require("../models/Course");
 const Student = require("../models/Student");
 const User = require("../models/User");
 const StudentAcademicReport = require("../models/StudentAcademicReport");
+const StudentFeeDues = require("../models/studentFeeDuesSchema");
 const cloudinary = require("cloudinary").v2;
 const { randomUUID } = require("crypto");
 const { format } = require("@fast-csv/format");
@@ -1454,6 +1455,178 @@ const getAcademicHistory = async (req, res) => {
   }
 };
 
+const getMyStudentProfile = async (req, res) => {
+  try {
+    // Get logged-in student's email from JWT
+    const email = req.user.email;
+
+    if (!email) {
+      return res.status(401).json({
+        success: false,
+        message: "Student email not found in authentication token",
+      });
+    }
+
+    // Find student using college email
+    const student = await Student.findOne({
+      collegeEmailId: email,
+    })
+      .populate("course")
+      .populate("branch")
+      .lean();
+
+    // Check if student exists
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: "Student profile not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Student profile fetched successfully",
+      data: student,
+    });
+  } catch (error) {
+    console.error("Get My Student Profile Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch student profile",
+      error: error.message,
+    });
+  }
+};
+
+const updateMyStudentProfile = async (req, res) => {
+  try {
+    const email = req.user.email;
+
+    // Only allow students to update these fields
+    const allowedFields = [
+      "personalEmailId",
+      "mobileNumber",
+      "emergencyMobNumber",
+      "fatherName",
+      "motherName",
+      "dob",
+      "localAddressLine1",
+      "localAddressLine2",
+      "localCity",
+      "localState",
+      "localPincode",
+      "permanentAddressLine1",
+      "permanentAddressLine2",
+      "permanentcity",
+      "permanentState",
+      "permanentPincode",
+    ];
+
+    const updates = {};
+
+    allowedFields.forEach((field) => {
+      if (Object.prototype.hasOwnProperty.call(req.body, field)) {
+        updates[field] = req.body[field];
+      }
+    });
+
+    const student = await Student.findOneAndUpdate(
+      { collegeEmailId: email },
+      { $set: updates },
+      {
+        new: true,
+        runValidators: true,
+      },
+    )
+      .populate("course")
+      .populate("branch");
+
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: "Student profile not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      data: student,
+    });
+  } catch (error) {
+    console.error("Student profile update error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update profile",
+    });
+  }
+};
+
+// Get logged-in student's fee dues
+
+const getMyFeeDues = async (req, res) => {
+  try {
+    // Get logged-in user ID from JWT payload
+    const userId = req.user.id || req.user._id;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid authentication token",
+      });
+    }
+
+    // Find user using token ID
+    const user = await User.findById(userId).select("email");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User account not found",
+      });
+    }
+
+    // Find corresponding student using college email
+    const student = await Student.findOne({
+      collegeEmailId: user.email.toLowerCase().trim(),
+      status: "Active",
+    });
+
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: "Student record not found",
+      });
+    }
+
+    // Fetch fee dues for current academic session
+    const feeRecord = await StudentFeeDues.findOne({
+      studentId: student._id,
+      session: student.currentSession,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Fee details fetched successfully",
+      data: feeRecord || {
+        fileNumber: student.fileNumber,
+        rollNumber: student.rollNumber,
+        feeDues: 0,
+        session: student.currentSession,
+      },
+    });
+  } catch (error) {
+    console.error("Get student fee dues:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch fee details",
+    });
+  }
+};
+
 module.exports = {
   getCourseForStudent,
   getBranchForStudent,
@@ -1466,4 +1639,7 @@ module.exports = {
   exportStudents,
   promoteStudents,
   getAcademicHistory,
+  getMyStudentProfile,
+  updateMyStudentProfile,
+  getMyFeeDues,
 };
