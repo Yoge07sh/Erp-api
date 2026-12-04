@@ -22,9 +22,9 @@ app.use(express.json());
 
 app.use(
   cors({
-    origin: "http://13.48.192.50/:5173",
+    origin: ["http://localhost:5173", "http://13.48.192.50"],
     credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
